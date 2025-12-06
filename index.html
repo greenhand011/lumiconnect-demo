@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LumiConnect 协同平台</title>
+    <!-- 引入 Supabase 官方 SDK -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        /* 这里还是之前的 UI 样式，为了完整性我保留在这 */
+        :root { --client-color: #3b82f6; --vendor-color: #10b981; --bg: #f3f4f6; }
+        * { box-sizing: border-box; font-family: sans-serif; transition: 0.3s; }
+        body { margin:0; background:var(--bg); min-height:100vh; display:flex; flex-direction:column;}
+        .header { height:60px; background:#fff; padding:0 20px; display:flex; justify-content:space-between; align-items:center; box-shadow:0 2px 10px rgba(0,0,0,0.05); }
+        .switch-box { background:#eee; padding:3px; border-radius:20px; display:flex; }
+        .role-btn { padding:5px 20px; border-radius:15px; cursor:pointer; font-size:13px; font-weight:bold; color:#666; }
+        .mode-client .role-btn.c-btn { background:#fff; color:var(--client-color); shadow:0 2px 5px rgba(0,0,0,0.1); }
+        .mode-vendor .role-btn.v-btn { background:#fff; color:var(--vendor-color); shadow:0 2px 5px rgba(0,0,0,0.1); }
+        .container { flex:1; padding:20px; max-width:800px; margin:0 auto; width:100%; }
+        .view { display:none; animation:fadeIn 0.5s; }
+        .view.active { display:block; }
+        .card { background:#fff; padding:20px; border-radius:12px; margin-bottom:20px; border:1px solid #eee; }
+        .input-box { width:100%; padding:10px; margin:10px 0; border:1px solid #ddd; border-radius:6px; }
+        .btn-submit { width:100%; background:var(--client-color); color:#fff; border:none; padding:12px; border-radius:8px; cursor:pointer; font-size:16px; }
+        .item-list .item { background:#fff; padding:15px; border-radius:8px; margin-bottom:10px; border-left:4px solid #ccc; box-shadow:0 2px 5px rgba(0,0,0,0.03); display:flex; justify-content:space-between; align-items:center; }
+        .badge { padding:2px 8px; font-size:11px; border-radius:4px; font-weight:bold; }
+        .upload-area { border:2px dashed #ccc; text-align:center; padding:20px; cursor:pointer; color:#888; margin-top:10px; }
+        .upload-area:hover { border-color:var(--vendor-color); color:var(--vendor-color); }
+        @keyframes fadeIn { from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)} }
+    </style>
+</head>
+<body class="mode-client">
+
+<div class="header">
+    <h3 style="margin:0;">LumiConnect</h3>
+    <div class="switch-box">
+        <div class="role-btn c-btn" onclick="setRole('client')">甲方 · 提需求</div>
+        <div class="role-btn v-btn" onclick="setRole('vendor')">乙方 · 交付</div>
+    </div>
+</div>
+
+<div class="container">
+    <!-- View: Client -->
+    <div id="v-client" class="view active">
+        <div class="card" style="border-top:4px solid var(--client-color)">
+            <h4>📢 发布新需求</h4>
+            <input id="inp-title" class="input-box" placeholder="需求简述...">
+            <input id="inp-tags" class="input-box" placeholder="标签 (用逗号隔开，如: UI, 地图)">
+            <button class="btn-submit" onclick="submitTask()">发布</button>
+        </div>
+        <div class="item-list" id="client-list">加载中...</div>
+    </div>
+
+    <!-- View: Vendor -->
+    <div id="v-vendor" class="view">
+        <div class="card" style="border-top:4px solid var(--vendor-color)">
+            <h4>🔧 待办工作台</h4>
+            <p style="font-size:12px; color:#999">点击卡片即可上传交付物</p>
+        </div>
+        <div class="item-list" id="vendor-list">加载中...</div>
+    </div>
+</div>
+
+<script>
+    // ============================================
+    // 👇👇👇【请修改这里】👇👇👇
+    const SUPABASE_URL = 'https://jrrucspanvbszwgahtzd.supabase.co' 
+    const SUPABASE_KEY = 'sb_publishable_EXNf6N6I2Psy_s9RljbR8w_yuZ1Q1TS'
+    // ============================================
+
+    // 初始化数据库
+    const { createClient } = supabase
+    const db = createClient(SUPABASE_URL, SUPABASE_KEY)
+
+    // 1. 初始化页面
+    fetchAllData();
+
+    // 2. 提交需求 (甲方)
+    async function submitTask() {
+        const title = document.getElementById('inp-title').value;
+        const tags = document.getElementById('inp-tags').value;
+        if(!title) return alert("写个标题吧");
+
+        const btn = document.querySelector('.btn-submit');
+        btn.innerText = '提交中...';
+
+        // 插入数据库
+        const { error } = await db.from('requests').insert({ 
+            title: title, 
+            tags: tags,
+            status: 0, // 0=待接单
+            product_url: '' 
+        });
+
+        if(error) alert('提交失败:' + error.message);
+        else {
+            alert('发布成功！');
+            document.getElementById('inp-title').value = '';
+            fetchAllData(); // 刷新列表
+        }
+        btn.innerText = '发布';
+    }
+
+    // 3. 提交交付物 (乙方)
+    async function deliverProduct(id) {
+        const check = confirm("确定要标记此需求为 [已完成] 吗？");
+        if(!check) return;
+
+        // 更新数据库
+        const { error } = await db.from('requests').update({ 
+            status: 2, 
+            product_url: 'Design_V1.zip' 
+        }).eq('id', id);
+
+        if(!error) {
+            alert('交付成功！');
+            fetchAllData();
+        }
+    }
+
+    // 4. 获取并渲染所有数据 (核心引擎)
+    async function fetchAllData() {
+        // 从云端查数据
+        let { data: requests, error } = await db
+            .from('requests')
+            .select('*')
+            .order('id', { ascending: false }); // 新的在前面
+
+        if(error) { console.log(error); return; }
+
+        const cList = document.getElementById('client-list');
+        const vList = document.getElementById('vendor-list');
+        cList.innerHTML = ''; vList.innerHTML = '';
+
+        requests.forEach(r => {
+            // 状态文字逻辑
+            let badgeColor = r.status==2 ? '#d1fae5' : '#fee2e2';
+            let badgeText = r.status==2 ? '✅ 已交付' : '⏳ 待处理';
+            let borderColor = r.status==2 ? '#10b981' : '#ccc';
+
+            // HTML 模板
+            const html = `
+            <div class="item" style="border-left-color:${borderColor}">
+                <div>
+                    <strong>${r.title}</strong>
+                    <div style="font-size:12px; color:#888; margin-top:4px;">标签: ${r.tags}</div>
+                    ${r.status==2 ? `<div style='margin-top:5px; font-size:12px; color:#10b981'>交付: ${r.product_url}</div>` : ''}
+                </div>
+                <div style="text-align:right">
+                    <span class="badge" style="background:${badgeColor}">${badgeText}</span>
+                    <!-- 如果是乙方页面且未完成，显示操作按钮 -->
+                    ${ (document.body.classList.contains('mode-vendor') && r.status!=2) 
+                        ? `<div onclick="deliverProduct(${r.id})" class="upload-area" style="padding:5px; margin-top:5px; font-size:11px;">点击上传交付</div>` 
+                        : '' }
+                </div>
+            </div>`;
+
+            cList.innerHTML += html;
+            // 乙方页面逻辑有点不同：所有需求都能看，为了简单我也全部放入
+            vList.innerHTML += html; 
+        });
+    }
+
+    // 切换界面
+    function setRole(role) {
+        document.body.className = 'mode-' + role;
+        document.querySelectorAll('.view').forEach(e => e.classList.remove('active'));
+        document.getElementById('v-' + role).classList.add('active');
+        fetchAllData(); // 切换时刷新最新数据
+    }
+</script>
+</body>
+</html>
